@@ -55,7 +55,6 @@ public:
              const CandidDecodeLimits &limits = CandidDecodeLimits());
 
   // True if the bytes are valid UTF-8 (no overlong forms, no surrogates, at
-  // most U+10FFFF). A run of two or more ASCII bytes is checked 8 bytes at a
-  // time, its last few bytes one at a time
+  // most U+10FFFF)
   static bool is_valid_utf8(const uint8_t *s, size_t n);
 };

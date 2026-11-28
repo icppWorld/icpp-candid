@@ -864,9 +864,10 @@ __attribute__((noinline)) size_t ascii_run_end(const uint8_t *s, size_t n,
 
 } // namespace
 
-// Inlined into its callers, as it was before ascii_run_end, where the build
-// can (its own file, and every caller under LTO, as wasm builds have): that
-// keeps the loop over the characters of a non-Latin text as cheap as it was
+// Inlined into its callers, as it was before ascii_run_end: read_text, in this
+// file, always, and those in candid_encoder.cpp and candid_text_value.cpp
+// under LTO, as in wasm builds. That keeps the loop over the characters of a
+// non-Latin text as cheap as it was
 __attribute__((always_inline)) bool
 CandidDecoder::is_valid_utf8(const uint8_t *s, size_t n) {
   size_t i = 0;
