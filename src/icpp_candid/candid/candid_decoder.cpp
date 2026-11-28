@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cstdint>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -838,12 +839,48 @@ bool CandidDecoder::decode(const uint8_t *data, size_t size,
   return d.run(args, out, err);
 }
 
-bool CandidDecoder::is_valid_utf8(const uint8_t *s, size_t n) {
+namespace {
+
+// The end of the run of ASCII bytes at s[i], for i <= n: 8 bytes at a time,
+// then the bytes left one at a time. Out of line, so is_valid_utf8's loop
+// stays as small for the multi-byte characters of a non-Latin text as it was
+__attribute__((noinline)) size_t ascii_run_end(const uint8_t *s, size_t n,
+                                               size_t i) {
+  while (n - i >= 8) {
+    // The next 8 bytes, s[i] the lowest: an optimized build makes it one
+    // load on a little-endian target, as wasm is, and it is right on any
+    uint64_t w = 0;
+    for (size_t k = 0; k < 8; ++k)
+      w |= uint64_t(s[i + k]) << (8 * k);
+    // The bits set in hi are those of the bytes >= 0x80, the lowest of them
+    // that of the first
+    const uint64_t hi = w & 0x8080808080808080ULL;
+    if (hi != 0) return i + size_t(__builtin_ctzll(hi)) / 8;
+    i += 8;
+  }
+  while (i < n && s[i] < 0x80)
+    ++i;
+  return i;
+}
+
+} // namespace
+
+// Inlined into its callers, as it was before ascii_run_end: that keeps the
+// loop over the characters of a non-Latin text as cheap as it was. It is
+// always inlined into read_text, in this file, and into the callers in
+// candid_encoder.cpp and candid_text_value.cpp only in wasm builds, which use
+// LTO. Native builds call it there
+__attribute__((always_inline)) bool
+CandidDecoder::is_valid_utf8(const uint8_t *s, size_t n) {
   size_t i = 0;
   while (i < n) {
     uint8_t c = s[i];
     if (c < 0x80) {
       ++i;
+      // Two ASCII bytes in a row: the rest of the run, out of line. A lone
+      // one, as a space between the words of a non-Latin script, costs one
+      // compare
+      if (i < n && s[i] < 0x80) i = ascii_run_end(s, n, i);
       continue;
     }
     size_t len;
