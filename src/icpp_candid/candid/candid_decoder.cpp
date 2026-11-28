@@ -4,6 +4,10 @@
 #include "candid_decoder.h"
 #include "candid_subtype.h"
 
+#if defined(__wasm32__)
+#include <wasm_simd128.h>
+#endif
+
 #include <algorithm>
 #include <climits>
 #include <cstring>
@@ -838,38 +842,95 @@ bool CandidDecoder::decode(const uint8_t *data, size_t size,
   return d.run(args, out, err);
 }
 
+namespace {
+
+// The length of the character that starts with c >= 0x80, of the n bytes at s
+// (s[0] is c): 0 if it is not valid UTF-8. Inlined: it runs once per
+// character of a non-ASCII text
+inline __attribute__((always_inline)) size_t utf8_multibyte(const uint8_t *s,
+                                                            size_t n,
+                                                            uint8_t c) {
+  size_t len;
+  uint32_t cp;
+  if (c >= 0xc2 && c <= 0xdf) {
+    len = 2;
+    cp = c & 0x1f;
+  } else if (c >= 0xe0 && c <= 0xef) {
+    len = 3;
+    cp = c & 0x0f;
+  } else if (c >= 0xf0 && c <= 0xf4) {
+    len = 4;
+    cp = c & 0x07;
+  } else {
+    return 0;
+  }
+  if (n < len) return 0;
+  for (size_t k = 1; k < len; ++k) {
+    uint8_t cc = s[k];
+    if ((cc & 0xc0) != 0x80) return 0;
+    cp = (cp << 6) | (cc & 0x3f);
+  }
+  // No overlong forms, no surrogates, nothing above U+10FFFF
+  if ((len == 3 && cp < 0x800) || (len == 4 && cp < 0x10000) ||
+      (cp >= 0xd800 && cp <= 0xdfff) || cp > 0x10ffff)
+    return 0;
+  return len;
+}
+
+// Moves i past the ASCII bytes from s[i] on, if any: 16 bytes at a time with
+// wasm SIMD, then 8 at a time, then the bytes left one at a time. On wasm,
+// this one function uses SIMD, whatever the flags of the build: the IC accepts
+// it, and nothing else is vectorized. Kept out of line, so is_valid_utf8's
+// loop stays small for the multi-byte characters of a non-ASCII text
+#if defined(__wasm32__)
+__attribute__((target("simd128")))
+#endif
+__attribute__((noinline)) void
+skip_ascii(const uint8_t *s, size_t n, size_t &i) {
+#if defined(__wasm32__)
+  // i8x16.bitmask has a bit set for each byte >= 0x80
+  while (n - i >= 16 && wasm_i8x16_bitmask(wasm_v128_load(s + i)) == 0)
+    i += 16;
+#endif
+  // No byte of the word has its high bit set
+  while (n - i >= 8) {
+    uint64_t w;
+    std::memcpy(&w, s + i, 8);
+    if (w & 0x8080808080808080ULL) break;
+    i += 8;
+  }
+  while (i < n && s[i] < 0x80)
+    ++i;
+}
+
+} // namespace
+
 bool CandidDecoder::is_valid_utf8(const uint8_t *s, size_t n) {
   size_t i = 0;
   while (i < n) {
-    uint8_t c = s[i];
+    const uint8_t c = s[i];
+    if (c < 0x80) {
+      // An ASCII byte: skip the run of ASCII after it
+      skip_ascii(s, n, ++i);
+      continue;
+    }
+    const size_t len = utf8_multibyte(s + i, n - i, c);
+    if (len == 0) return false;
+    i += len;
+  }
+  return true;
+}
+
+bool CandidDecoder::is_valid_utf8_scalar(const uint8_t *s, size_t n) {
+  size_t i = 0;
+  while (i < n) {
+    const uint8_t c = s[i];
     if (c < 0x80) {
       ++i;
       continue;
     }
-    size_t len;
-    uint32_t cp;
-    if (c >= 0xc2 && c <= 0xdf) {
-      len = 2;
-      cp = c & 0x1f;
-    } else if (c >= 0xe0 && c <= 0xef) {
-      len = 3;
-      cp = c & 0x0f;
-    } else if (c >= 0xf0 && c <= 0xf4) {
-      len = 4;
-      cp = c & 0x07;
-    } else {
-      return false;
-    }
-    if (n - i < len) return false;
-    for (size_t k = 1; k < len; ++k) {
-      uint8_t cc = s[i + k];
-      if ((cc & 0xc0) != 0x80) return false;
-      cp = (cp << 6) | (cc & 0x3f);
-    }
-    // No overlong forms, no surrogates, nothing above U+10FFFF
-    if ((len == 3 && cp < 0x800) || (len == 4 && cp < 0x10000) ||
-        (cp >= 0xd800 && cp <= 0xdfff) || cp > 0x10ffff)
-      return false;
+    const size_t len = utf8_multibyte(s + i, n - i, c);
+    if (len == 0) return false;
     i += len;
   }
   return true;
