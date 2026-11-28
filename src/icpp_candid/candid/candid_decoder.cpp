@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cstdint>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -840,9 +841,9 @@ bool CandidDecoder::decode(const uint8_t *data, size_t size,
 
 namespace {
 
-// The end of the run of ASCII bytes at s[i]: 8 bytes at a time, then the bytes
-// left one at a time. Out of line, so is_valid_utf8's loop stays as small for
-// the multi-byte characters of a non-Latin text as it was
+// The end of the run of ASCII bytes at s[i], for i <= n: 8 bytes at a time,
+// then the bytes left one at a time. Out of line, so is_valid_utf8's loop
+// stays as small for the multi-byte characters of a non-Latin text as it was
 __attribute__((noinline)) size_t ascii_run_end(const uint8_t *s, size_t n,
                                                size_t i) {
   while (n - i >= 8) {
