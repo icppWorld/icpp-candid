@@ -846,18 +846,15 @@ namespace {
 __attribute__((noinline)) size_t ascii_run_end(const uint8_t *s, size_t n,
                                                size_t i) {
   while (n - i >= 8) {
-    // The bits set in hi are those of the bytes >= 0x80
-    uint64_t w;
-    std::memcpy(&w, s + i, 8);
+    // The next 8 bytes, s[i] the lowest: one load on a little-endian
+    // target, as wasm is, and right on any
+    uint64_t w = 0;
+    for (size_t k = 0; k < 8; ++k)
+      w |= uint64_t(s[i + k]) << (8 * k);
+    // The bits set in hi are those of the bytes >= 0x80, the lowest of them
+    // that of the first
     const uint64_t hi = w & 0x8080808080808080ULL;
-    if (hi != 0) {
-      // The first of them is the lowest-addressed byte of the word
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-      return i + size_t(__builtin_clzll(hi)) / 8;
-#else
-      return i + size_t(__builtin_ctzll(hi)) / 8;
-#endif
-    }
+    if (hi != 0) return i + size_t(__builtin_ctzll(hi)) / 8;
     i += 8;
   }
   while (i < n && s[i] < 0x80)
@@ -867,8 +864,9 @@ __attribute__((noinline)) size_t ascii_run_end(const uint8_t *s, size_t n,
 
 } // namespace
 
-// Inlined into its callers, as it was before ascii_run_end: that keeps the
-// loop over the characters of a non-Latin text as cheap as it was
+// Inlined into its callers, as it was before ascii_run_end, where the build
+// can (its own file, and every caller under LTO, as wasm builds have): that
+// keeps the loop over the characters of a non-Latin text as cheap as it was
 __attribute__((always_inline)) bool
 CandidDecoder::is_valid_utf8(const uint8_t *s, size_t n) {
   size_t i = 0;
