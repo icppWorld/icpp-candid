@@ -55,10 +55,6 @@ public:
              const CandidDecodeLimits &limits = CandidDecodeLimits());
 
   // True if the bytes are valid UTF-8 (no overlong forms, no surrogates, at
-  // most U+10FFFF). Runs of ASCII are skipped 16 bytes at a time with SIMD
-  // on wasm, and 8 at a time natively
+  // most U+10FFFF). Runs of ASCII are checked 8 bytes at a time
   static bool is_valid_utf8(const uint8_t *s, size_t n);
-  // The same, a byte at a time: the reference the fast version is tested
-  // against
-  static bool is_valid_utf8_scalar(const uint8_t *s, size_t n);
 };
