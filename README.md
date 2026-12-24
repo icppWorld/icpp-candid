@@ -50,6 +50,9 @@ the tests and fuzzers of this library live in icpp-pro.
 - CodeRabbit on GitHub also reviews every push to a pull request. Each of its
   findings gets a fix, or a reply saying why not.
 - The pull request lists each review's findings and what was done about them.
+  A vulnerability in a released version stays out of it: see
+  [Security vulnerabilities](https://github.com/icppWorld/icpp-pro/blob/main/README-release-guide.md#security-vulnerabilities)
+  in icpp-pro's release guide.
 - A release gets two deeper reviews on top, as described in icpp-pro's
   [release guide](https://github.com/icppWorld/icpp-pro/blob/main/README-release-guide.md#deep-reviews-of-the-release).
 
